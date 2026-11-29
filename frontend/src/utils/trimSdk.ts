@@ -9,6 +9,19 @@ function getSdk(): TrimApp {
   return sdkInstance
 }
 
+function normalizeTheme(value: unknown): 'dark' | 'light' | null {
+  if (value === 'dark' || value === 'light') return value
+  if (!value || typeof value !== 'object') return null
+
+  const payload = value as { theme?: unknown; data?: unknown }
+  if (payload.theme === 'dark' || payload.theme === 'light') return payload.theme
+  if (payload.data && typeof payload.data === 'object') {
+    const theme = (payload.data as { theme?: unknown }).theme
+    if (theme === 'dark' || theme === 'light') return theme
+  }
+  return null
+}
+
 /**
  * 飞牛 SDK 统一服务封装
  */
@@ -86,16 +99,21 @@ export const trimSdk = {
     await this.ready()
     try {
       const config = await this.sdk.getPlatformConfig()
-      if (config?.theme) {
-        onThemeChange(config.theme)
-      }
-      if (this.isWeb && !this.isStandaloneWeb) {
-        await this.sdk.$on('os/theme', (theme: 'dark' | 'light') => {
-          onThemeChange(theme)
-        })
-      }
+      const theme = normalizeTheme(config?.theme)
+      if (theme) onThemeChange(theme)
     } catch {
       // 非宿主环境忽略
+    }
+
+    if (this.isWeb && !this.isStandaloneWeb) {
+      try {
+        await this.sdk.$on('os/theme', (value: unknown) => {
+          const theme = normalizeTheme(value)
+          if (theme) onThemeChange(theme)
+        })
+      } catch {
+        // 宿主不支持事件时忽略
+      }
     }
   }
 }

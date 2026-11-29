@@ -18,30 +18,10 @@ function deferred() {
   return { promise, resolve, reject }
 }
 
-function createMediaQuery(media, matches = false) {
-  const listeners = new Set()
-  const events = []
-  return {
-    events,
-    query: {
-      media,
-      matches,
-      addEventListener(type, listener) { if (type === 'change') listeners.add(listener) },
-      removeEventListener(type, listener) { if (type === 'change') listeners.delete(listener) },
-      dispatchEvent(event) {
-        events.push(event)
-        listeners.forEach((listener) => listener(event))
-        return true
-      }
-    }
-  }
-}
-
-class TestMediaQueryListEvent {
+class TestCustomEvent {
   constructor(type, init = {}) {
     this.type = type
-    this.matches = Boolean(init.matches)
-    this.media = init.media || ''
+    this.detail = init.detail
   }
 }
 
@@ -54,8 +34,7 @@ function createBridge({ standalone = false, response } = {}) {
   let readyCalls = 0
   let themeSubscriptions = 0
   let onHostTheme
-  const darkScheme = createMediaQuery('(prefers-color-scheme: dark)')
-  const otherMedia = createMediaQuery('(hover: none)')
+  const themeEvents = []
   const sdk = {
     ready() { readyCalls++; return connection.promise }
   }
@@ -69,7 +48,7 @@ function createBridge({ standalone = false, response } = {}) {
     async openFileManager(path) { openedPaths.push(path); return { success: true } }
   }
   const window = {
-    matchMedia(query) { return query === '(prefers-color-scheme: dark)' ? darkScheme.query : otherMedia.query },
+    dispatchEvent(event) { themeEvents.push(event); return true },
     async fetch(...args) {
       requests.push(args)
       return response || Response.json({ path: '/vol1/projects/demo', directory: '/vol1/projects/demo' })
@@ -85,13 +64,13 @@ function createBridge({ standalone = false, response } = {}) {
     },
     exports: {}, window, document: { baseURI: `${origin}${gatewayPrefix}/` },
     location: new URL(origin), URL, Request, Response, Headers, Error,
-    MediaQueryListEvent: TestMediaQueryListEvent
+    CustomEvent: TestCustomEvent
   })
   const reveal = (init = {}) => window.fetch(`${origin}${gatewayPrefix}/api/fs/reveal`, {
     method: 'POST', body: JSON.stringify({ path: '/vol1/projects/demo' }), ...init
   })
   return {
-    window, reveal, connection, requests, openedPaths, timers, darkScheme, otherMedia,
+    window, reveal, connection, requests, openedPaths, timers, themeEvents,
     setHostTheme(theme) {
       if (!onHostTheme) return false
       onHostTheme(theme)
@@ -110,29 +89,21 @@ test('页面加载即连接飞牛宿主，不等第一次点击，也不提前�
   assert.equal(bridge.openedPaths.length, 0)
 })
 
-test('飞牛主题变化同步到 WebUI 正在监听的媒体查询', () => {
+test('飞牛主题变化转发给提前安装的网关主题监听', () => {
   const bridge = createBridge()
-  const query = bridge.window.matchMedia('(prefers-color-scheme: dark)')
-  const changes = []
-  query.addEventListener('change', (event) => changes.push(event.matches))
-
-  assert.equal(query.matches, false)
   bridge.setHostTheme('dark')
-  assert.equal(query.matches, true)
   bridge.setHostTheme('light')
-  assert.equal(query.matches, false)
-  assert.deepEqual(changes, [true, false])
-
-  const lateQuery = bridge.window.matchMedia('(prefers-color-scheme: dark)')
-  assert.equal(lateQuery.matches, false)
-  assert.equal(bridge.window.matchMedia('(hover: none)'), bridge.otherMedia.query)
+  assert.deepEqual(bridge.themeEvents.map((event) => [event.type, event.detail]), [
+    ['openchamber:fnos-theme', 'dark'],
+    ['openchamber:fnos-theme', 'light']
+  ])
 })
 
-test('独立浏览器不启用飞牛主题桥接，继续使用浏览器原生结果', () => {
+test('独立浏览器不启用飞牛主题桥接', () => {
   const bridge = createBridge({ standalone: true })
   assert.equal(bridge.themeSubscriptions, 0)
   assert.equal(bridge.setHostTheme('dark'), false)
-  assert.equal(bridge.window.matchMedia('(prefers-color-scheme: dark)').matches, false)
+  assert.equal(bridge.themeEvents.length, 0)
 })
 
 test('冷启动时首次定位等待同一个宿主连接，就绪后只打开一次', async () => {

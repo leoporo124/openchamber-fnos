@@ -2,6 +2,64 @@
   const prefix = '/app/openchamber/fngateway';
   window.__OPENCHAMBER_API_BASE_URL__ = location.origin + prefix;
 
+  // 在官方启动屏之前确定飞牛主题，避免浅色系统先闪深色。
+  const nativeMatchMedia = window.matchMedia.bind(window);
+  const darkColorSchemeQuery = '(prefers-color-scheme: dark)';
+  const darkColorSchemeQueries = new Set();
+
+  function resolveHostTheme() {
+    try {
+      if (window.parent !== window) {
+        const parentTheme = window.parent.document.body.getAttribute('theme-mode');
+        return parentTheme === 'dark' ? 'dark' : 'light';
+      }
+    } catch {
+      // 跨源宿主无法直接读取时，回退到飞牛写入的本地主题设置。
+    }
+
+    try {
+      const stored = localStorage.getItem('os-theme-mode') || localStorage.getItem('fnos-theme-mode');
+      if (stored === '20') return 'dark';
+      if (stored === '10') return 'light';
+      if (stored === '30') return nativeMatchMedia(darkColorSchemeQuery).matches ? 'dark' : 'light';
+    } catch {
+      // 独立浏览器继续使用浏览器原生主题。
+    }
+    return undefined;
+  }
+
+  let hostTheme = resolveHostTheme();
+
+  function applyHostTheme(theme) {
+    if (theme !== 'light' && theme !== 'dark') return;
+    if (hostTheme === theme) return;
+    hostTheme = theme;
+    for (const mediaQuery of darkColorSchemeQueries) {
+      mediaQuery.dispatchEvent(new MediaQueryListEvent('change', {
+        matches: theme === 'dark',
+        media: mediaQuery.media
+      }));
+    }
+  }
+
+  window.matchMedia = (query) => {
+    const mediaQuery = nativeMatchMedia(query);
+    if (query !== darkColorSchemeQuery) return mediaQuery;
+
+    darkColorSchemeQueries.add(mediaQuery);
+    return new Proxy(mediaQuery, {
+      get(target, property) {
+        if (property === 'matches' && hostTheme) return hostTheme === 'dark';
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      }
+    });
+  };
+
+  window.addEventListener('openchamber:fnos-theme', (event) => {
+    applyHostTheme(event.detail);
+  });
+
   function resolveGatewayUrl(value, isNavigation = false) {
     // 保留内嵌附件、临时文件和 SVG 片段引用。
     if (/^(?:data:|blob:|#)/i.test(String(value))) return String(value);

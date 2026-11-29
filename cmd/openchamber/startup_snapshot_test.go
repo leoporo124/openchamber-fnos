@@ -71,6 +71,21 @@ setTimeout(function() { document.getElementById('initial-loading')?.remove() }, 
 	}
 }
 
+func TestGatewayThemeBootstrapPrecedesUpstreamDetection(t *testing.T) {
+	upstream := []byte(`<html><head><script>window.matchMedia('(prefers-color-scheme: dark)').matches</script></head><body></body></html>`)
+	rewritten := string(rewriteFnGatewayHtml(upstream))
+	bootstrapIndex := strings.Index(rewritten, string(gatewayBaseScript))
+	detectionIndex := strings.Index(rewritten, "window.matchMedia('(prefers-color-scheme: dark)')")
+	if bootstrapIndex < 0 || detectionIndex < 0 || bootstrapIndex > detectionIndex {
+		t.Fatalf("theme bootstrap must run before upstream detection: bootstrap=%d detection=%d", bootstrapIndex, detectionIndex)
+	}
+	for _, marker := range []string{"os-theme-mode", "fnos-theme-mode", "openchamber:fnos-theme"} {
+		if !strings.Contains(rewritten, marker) {
+			t.Fatalf("theme bootstrap is missing %q", marker)
+		}
+	}
+}
+
 func TestGatewayAssetDelivery(t *testing.T) {
 	const script = `/assets/main-abcd1234.js`
 	const unmodified = `/assets/font-abcd1234.woff2`

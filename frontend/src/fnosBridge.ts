@@ -7,36 +7,10 @@ const hostTimeoutMs = 8000
 const revealPaths = new Set(['/api/fs/reveal', `${gatewayPrefix}/api/fs/reveal`])
 const nativeFetch = window.fetch.bind(window)
 
-// WebUI 只监听浏览器的深浅色；把飞牛宿主主题桥接到它已有的监听上。
-const nativeMatchMedia = window.matchMedia.bind(window)
-const darkColorSchemeQuery = '(prefers-color-scheme: dark)'
-const darkColorSchemeQueries = new Set<MediaQueryList>()
-let hostTheme: 'light' | 'dark' | undefined
-
-window.matchMedia = (query: string): MediaQueryList => {
-  const mediaQuery = nativeMatchMedia(query)
-  if (query !== darkColorSchemeQuery) return mediaQuery
-
-  darkColorSchemeQueries.add(mediaQuery)
-  return new Proxy(mediaQuery, {
-    get(target, property) {
-      if (property === 'matches' && hostTheme) return hostTheme === 'dark'
-      const value = Reflect.get(target, property, target)
-      return typeof value === 'function' ? value.bind(target) : value
-    }
-  })
-}
-
+// 启动主题已由网关脚本提前设置，这里只转发飞牛后续的主题变化。
 if (trimSdk.isWeb && !trimSdk.isStandaloneWeb) {
   void trimSdk.initPlatformTheme((theme) => {
-    if (hostTheme === theme) return
-    hostTheme = theme
-    for (const mediaQuery of darkColorSchemeQueries) {
-      mediaQuery.dispatchEvent(new MediaQueryListEvent('change', {
-        matches: theme === 'dark',
-        media: mediaQuery.media
-      }))
-    }
+    window.dispatchEvent(new CustomEvent('openchamber:fnos-theme', { detail: theme }))
   })
 }
 
