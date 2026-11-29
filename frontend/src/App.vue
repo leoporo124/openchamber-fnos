@@ -15,15 +15,31 @@
                     <template #trigger>
                       <div @click="openRepo"
                         class="flex items-center gap-3 px-3 py-3 rounded-2xl bg-slate-50 dark:bg-white/[0.04] border border-slate-100/80 dark:border-white/[0.06] transition-colors duration-200 hover:border-slate-200 dark:hover:border-white/[0.12] hover:bg-slate-100/50 dark:hover:bg-white/[0.07] cursor-pointer group select-none">
-                        <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.4"
-                          stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"
+                        <svg viewBox="-50 -50 100 100" fill="none" aria-hidden="true"
                           class="w-8 h-8 shrink-0 text-slate-700 dark:text-slate-200">
-                          <path d="M16 2.5 28.5 9.375V23L16 30 3.5 23V9.375Z" />
-                          <path d="m3.5 9.375 12.5 6.875 12.5-6.875M16 16.25V30" />
-                          <path d="M16 3.875 26 9.375 16 14.875 6 9.375Zm0 3.025-4.5 2.475L16 11.85l4.5-2.475Z"
-                            fill="currentColor" fill-opacity=".3" />
-                          <path d="m16 5.388 7.25 3.987L16 13.363 8.75 9.375Zm0 1.512-4.5 2.475L16 11.85l4.5-2.475Z"
-                            fill="currentColor" fill-opacity=".643" />
+                          <defs>
+                            <linearGradient id="oc-admin-logo-left" gradientUnits="userSpaceOnUse" x1="-42" y1="-20" x2="-2" y2="12">
+                              <stop offset="0" stop-color="currentColor" stop-opacity=".025" />
+                              <stop offset=".72" stop-color="currentColor" stop-opacity=".143" />
+                              <stop offset="1" stop-color="currentColor" stop-opacity=".198" />
+                            </linearGradient>
+                            <linearGradient id="oc-admin-logo-right" gradientUnits="userSpaceOnUse" x1="40" y1="3" x2="3" y2="-16">
+                              <stop offset="0" stop-color="currentColor" stop-opacity=".071" />
+                              <stop offset=".68" stop-color="currentColor" stop-opacity=".174" />
+                              <stop offset="1" stop-color="currentColor" stop-opacity=".223" />
+                            </linearGradient>
+                          </defs>
+                          <path d="M-41.568 -24 L-41.568 24 L0 0 Z" fill="url(#oc-admin-logo-left)" />
+                          <path d="M41.568 -24 L0 0 L41.568 24 Z" fill="url(#oc-admin-logo-right)" />
+                          <path d="M0 -48 L41.568 -24 L0 0 L-41.568 -24 Z" fill="currentColor" fill-opacity=".08" />
+                          <path d="M0 -43.2 L33.254 -24 L0 -4.8 L-33.254 -24 Z" fill="currentColor" fill-opacity=".22" />
+                          <path d="M0 -37.92 L24.109 -24 L0 -10.08 L-24.109 -24 Z" fill="currentColor" fill-opacity=".27" />
+                          <path d="M0 -32.64 L14.964 -24 L0 -15.36 L-14.964 -24 Z" fill="currentColor" fill-opacity=".85" />
+                          <g stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+                            <path d="M0 -48 L-41.568 -24 L0 0 L41.568 -24 Z" />
+                            <path d="M-41.568 -24 L-41.568 24 L0 48 L41.568 24 L41.568 -24" />
+                            <path d="M0 0 L0 48" />
+                          </g>
                         </svg>
                         <div class="min-w-0 flex-1">
                           <div class="flex items-center justify-between gap-1.5">
