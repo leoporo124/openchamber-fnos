@@ -160,7 +160,14 @@ const appHasUpdate = computed(() => systemStore.statusData.app_has_update)
 const appRemoteVersion = computed(() => systemStore.statusData.app_remote_version)
 const repositoryUrl = 'https://github.com/leoporo124/openchamber-fnos'
 const osTheme = useOsTheme()
-const themeMode = ref<'light' | 'dark'>(osTheme.value === 'dark' ? 'dark' : 'light')
+
+function getInitialTheme(): 'light' | 'dark' {
+  const seededTheme = document.documentElement.dataset.theme
+  if (seededTheme === 'dark' || seededTheme === 'light') return seededTheme
+  return osTheme.value === 'dark' ? 'dark' : 'light'
+}
+
+const themeMode = ref<'light' | 'dark'>(getInitialTheme())
 
 // 监听系统偏好自动切换（当非宿主覆盖时）
 watch(osTheme, (newOsTheme) => {
