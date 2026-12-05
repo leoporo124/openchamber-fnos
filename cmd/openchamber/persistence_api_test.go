@@ -8,9 +8,82 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gorilla/websocket"
 )
+
+func TestWorkspaceSubscriptionAndLogSnapshot(t *testing.T) {
+	oldSnapshotsDir, oldLogPath := globalSnapshotsDir, logFilePathVal
+	globalSnapshotsDir = t.TempDir()
+	logFilePathVal = filepath.Join(t.TempDir(), "openchamber.log")
+	t.Cleanup(func() { globalSnapshotsDir, logFilePathVal = oldSnapshotsDir, oldLogPath })
+	if err := os.WriteFile(logFilePathVal, []byte("first\nsecond\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	router := gin.New()
+	router.GET("/ws", handleWS)
+	router.GET("/logs", handleGetLogs)
+	server := httptest.NewServer(router)
+	defer server.Close()
+
+	for _, query := range []string{"?workspace=on-demand", ""} {
+		t.Run("ws"+query, func(t *testing.T) {
+			conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/ws"+query, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			read := func(want string) map[string]json.RawMessage {
+				t.Helper()
+				var msg struct {
+					Type string
+					Data map[string]json.RawMessage
+				}
+				if err := conn.ReadJSON(&msg); err != nil || msg.Type != want {
+					t.Fatalf("expected %s, got %s: %v", want, msg.Type, err)
+				}
+				return msg.Data
+			}
+			send := func(kind string) {
+				t.Helper()
+				if err := conn.WriteJSON(map[string]string{"type": kind}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			read("status")
+			if query == "" {
+				read("workspace")
+			}
+			logs := read("log_snapshot")
+			if logs["content"] != nil || string(logs["lines"]) != `["first\n","second\n"]` || logs["sequence"] == nil {
+				t.Fatalf("unexpected log snapshot: %s", logs)
+			}
+			read("snapshot")
+			read("snapshot_progress")
+			if query != "" {
+				send("workspace_subscribe")
+				read("workspace")
+				send("workspace_unsubscribe")
+				send("ping")
+				read("pong")
+				notifyWorkspace()
+				send("workspace_subscribe")
+				read("workspace")
+				send("ping")
+				read("pong")
+			}
+		})
+	}
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/logs?limit=1", nil))
+	var result struct{ Data struct{ Content string } }
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || result.Data.Content != "second\n" {
+		t.Fatalf("HTTP log content missing: %s", response.Body)
+	}
+}
 
 func TestWriteJSONFileUsesPrivateTemporaryFile(t *testing.T) {
 	dir := t.TempDir()

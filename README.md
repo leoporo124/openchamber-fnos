@@ -4,7 +4,7 @@
 
 ## 安装
 
-从 [GitHub Releases](https://github.com/leoporo124/openchamber-fnos/releases/latest) 下载 `openchamber-x86.fpk`，并可使用同页的 `SHA256SUMS` 校验。
+从 [GitHub Releases](https://github.com/leoporo124/openchamber-fnos/releases/latest) 下载 `openchamber-x86.fpk`。
 
 1. 安装 FPK 和依赖 `nodejs_v24`；运行时还需要 Node.js 24.14.0 或更高的 24.x 版本，以及系统 Git。
 2. 按安装向导选择数据位置和运行用户；安装后不应更改这两项。

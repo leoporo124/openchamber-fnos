@@ -3,11 +3,11 @@
     class="w-full h-[calc(100dvh-82px)] sm:h-[calc(100dvh-48px)] flex flex-col gap-3 sm:gap-4 min-h-0 overflow-hidden select-none">
     <!-- 页头标题与操作栏 -->
     <div
-      class="sticky -top-[14px] sm:-top-6 z-20 -mt-3.5 sm:-mt-4 pt-5 sm:pt-7 pb-2 sm:pb-2.5 bg-fnos-bg/90 backdrop-blur-md flex items-center justify-between gap-3 w-full min-w-0 shrink-0 transition-colors duration-200">
+      class="sticky -top-[14px] sm:-top-6 z-20 -mt-3.5 sm:-mt-4 pt-5 sm:pt-7 pb-2 sm:pb-2.5 bg-fnos-bg/90 backdrop-blur-md flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 w-full min-w-0 shrink-0 transition-colors duration-200">
       <h1 class="text-xl font-bold text-slate-800 dark:text-slate-100 tracking-tight shrink-0">运行日志</h1>
 
       <!-- 右侧操作栏：自动滚动 / 下载 / 清空 -->
-      <n-flex :size="8" align="center" :wrap="false" class="shrink-0">
+      <n-flex :size="8" align="center" class="ml-auto max-w-full">
         <!-- 日志等级筛选 -->
         <n-select v-model:value="levelFilter" :options="levelOptions" size="small"
           class="!w-[88px] shrink-0" />
@@ -84,7 +84,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, onActivated, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { storeToRefs } from 'pinia'
 import {
   NSwitch,
@@ -104,6 +104,7 @@ import hljs from 'highlight.js/lib/core'
 import { useLogStore } from '../stores/log'
 import { withAsyncLock } from '../utils/debounce'
 import { useIsTouchDevice } from '../utils/device'
+import { useViewVisibility } from '../utils/viewVisibility'
 
 hljs.registerLanguage('openchamber-log', () => ({
   contains: [
@@ -154,6 +155,7 @@ const logStore = useLogStore()
 const message = useMessage()
 const dialog = useDialog()
 const isTouch = useIsTouchDevice()
+const visible = useViewVisibility()
 const { displayedText, logAutoScroll: autoScroll, fetching } = storeToRefs(logStore)
 const levelFilter = ref('ALL')
 const levelOptions = [
@@ -164,7 +166,8 @@ const levelOptions = [
   { label: 'FATAL', value: 'FATAL' },
   { label: 'None', value: 'None' }
 ]
-const filteredLogText = computed(() => {
+const filteredLogText = computed((previous?: string): string => {
+  if (!visible.value) return previous ?? ''
   if (levelFilter.value === 'ALL') return displayedText.value
   const levels: Record<string, string[]> = {
     INFO: ['INFO'],
@@ -185,7 +188,6 @@ const logInstRef = ref<LogInst | null>(null)
 const logContainerRef = ref<HTMLElement | null>(null)
 const showScrollToBottom = ref(false)
 let scrollEl: HTMLElement | null = null
-let offFlush: (() => void) | null = null
 
 const handleScroll = () => {
   if (!scrollEl) return
@@ -193,24 +195,19 @@ const handleScroll = () => {
   showScrollToBottom.value = distanceFromBottom > 40
 }
 
-const scrollToBottom = () => {
-  if (!autoScroll.value) return
-  nextTick(() => {
+watch([visible, autoScroll, filteredLogText], () => {
+  if (!visible.value) return
+  if (autoScroll.value) {
     logInstRef.value?.scrollTo({ position: 'bottom', silent: true })
     showScrollToBottom.value = false
-  })
-}
-
-watch([autoScroll, levelFilter], () => {
-  if (autoScroll.value) scrollToBottom()
-  else nextTick(handleScroll)
-})
+  } else {
+    handleScroll()
+  }
+}, { flush: 'post' })
 
 const manualScrollToBottom = () => {
-  nextTick(() => {
-    logInstRef.value?.scrollTo({ position: 'bottom', silent: false })
-    showScrollToBottom.value = false
-  })
+  logInstRef.value?.scrollTo({ position: 'bottom', silent: false })
+  showScrollToBottom.value = false
 }
 
 const handleClear = withAsyncLock(async () => {
@@ -236,32 +233,11 @@ function promptClearLogs() {
 }
 
 onMounted(() => {
-  if (autoScroll.value) scrollToBottom()
-  else nextTick(handleScroll)
-
-  offFlush = logStore.onFlush(() => {
-    if (autoScroll.value) scrollToBottom()
-    else nextTick(handleScroll)
-  })
-
-  // 绑定日志滚动容器的实时位置监听
-  nextTick(() => {
-    scrollEl = logContainerRef.value?.querySelector('.n-scrollbar-container') as HTMLElement | null
-    scrollEl?.addEventListener('scroll', handleScroll, { passive: true })
-  })
-})
-
-// 切回日志页面时自动平滑同步滚动位置
-onActivated(() => {
-  if (autoScroll.value) {
-    scrollToBottom()
-  } else {
-    nextTick(handleScroll)
-  }
+  scrollEl = logContainerRef.value?.querySelector('.n-scrollbar-container') as HTMLElement | null
+  scrollEl?.addEventListener('scroll', handleScroll, { passive: true })
 })
 
 onUnmounted(() => {
-  offFlush?.()
   scrollEl?.removeEventListener('scroll', handleScroll)
 })
 </script>

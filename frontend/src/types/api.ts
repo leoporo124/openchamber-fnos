@@ -66,7 +66,6 @@ export interface WorkspaceData {
 
 export interface LogData {
   lines: string[]
-  content: string
   sequence: number
 }
 

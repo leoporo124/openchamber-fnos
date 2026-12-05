@@ -180,14 +180,14 @@ func SubscribeLog(buf int) (<-chan LogChunk, func()) {
 	}
 }
 
-func readLogPayload(limit int) (LogPayload, error) {
+func readLogSnapshot(limit int) (LogSnapshot, error) {
 	logMu.Lock()
 	defer logMu.Unlock()
-	lines, content, err := readLastNLines(GetLogFilePath(), limit)
+	lines, err := readLastNLines(GetLogFilePath(), limit)
 	if os.IsNotExist(err) {
-		lines, content, err = []string{}, "", nil
+		lines, err = []string{}, nil
 	}
-	return LogPayload{Lines: lines, Content: content, Sequence: logSequence}, err
+	return LogSnapshot{Lines: lines, Sequence: logSequence}, err
 }
 
 func writeLogEntry(level, format string, args ...any) {

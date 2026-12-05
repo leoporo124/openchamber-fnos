@@ -13,7 +13,6 @@ export const useLogStore = defineStore('log', () => {
 
   let pendingBuffer = ''
   let flushTimer: ReturnType<typeof setTimeout> | null = null
-  const flushListeners = new Set<() => void>()
 
   function splitLines(text: string): string[] {
     if (!text) return []
@@ -42,7 +41,6 @@ export const useLogStore = defineStore('log', () => {
     if (incomingLines.length > 0) {
       logLines.value.push(...incomingLines)
       trimLogs()
-      flushListeners.forEach((fn) => fn())
     }
   }
 
@@ -50,13 +48,6 @@ export const useLogStore = defineStore('log', () => {
     pendingBuffer += chunk
     if (flushTimer === null) {
       flushTimer = setTimeout(flushPending, FLUSH_INTERVAL)
-    }
-  }
-
-  function onFlush(fn: () => void): () => void {
-    flushListeners.add(fn)
-    return () => {
-      flushListeners.delete(fn)
     }
   }
 
@@ -70,7 +61,6 @@ export const useLogStore = defineStore('log', () => {
       flattened.push(...splitLines(l))
     }
     logLines.value = flattened.slice(-MAX_LOG_LINES)
-    flushListeners.forEach((fn) => fn())
   }
 
   const displayedText = computed(() => logLines.value.join(''))
@@ -91,7 +81,6 @@ export const useLogStore = defineStore('log', () => {
     appendChunk,
     setLogs,
     clearLogs,
-    downloadLogs,
-    onFlush
+    downloadLogs
   }
 })

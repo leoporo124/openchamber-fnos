@@ -28,6 +28,7 @@ export class WSManager {
   private url: string = ''
   private isConnected = false
   private openedOnce = false
+  private workspaceVisible = false
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
   private lastActivity = 0
@@ -46,7 +47,7 @@ export class WSManager {
 
   private resolveWsUrl(): string {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    return `${proto}//${window.location.host}/app/openchamber/api/ws`
+    return `${proto}//${window.location.host}/app/openchamber/api/ws?workspace=on-demand`
   }
 
   public connect(): void {
@@ -73,6 +74,7 @@ export class WSManager {
       this.isConnected = true
       this.retryCount = 0
       this.lastActivity = Date.now()
+      if (this.workspaceVisible) this.send({ type: 'workspace_subscribe' })
       this.emit('connectionChange', true)
 
       if (this.openedOnce) {
@@ -160,6 +162,12 @@ export class WSManager {
         }
       }
     })
+  }
+
+  public setWorkspaceVisible(visible: boolean): void {
+    if (visible === this.workspaceVisible) return
+    this.workspaceVisible = visible
+    this.send({ type: visible ? 'workspace_subscribe' : 'workspace_unsubscribe' })
   }
 
   public send(data: unknown): boolean {

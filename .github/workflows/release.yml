@@ -105,6 +105,10 @@ jobs:
               exit 1
             fi
           fi
-          gh release create "$TAG" release-artifacts/openchamber-x86.fpk release-artifacts/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --title "OpenChamber fnOS $TAG" \
-            --generate-notes --notes "fnOS x86_64 原生安装包。需要 nodejs_v24，首次使用需联网部署。" --latest
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-artifacts/openchamber-x86.fpk --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" release-artifacts/openchamber-x86.fpk --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --title "OpenChamber fnOS $TAG" \
+              --generate-notes --notes "fnOS x86_64 原生安装包。需要 nodejs_v24，首次使用需联网部署。" --latest
+          fi

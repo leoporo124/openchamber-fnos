@@ -136,7 +136,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { onMounted, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import {
   NCard,
@@ -156,10 +156,13 @@ import { Folder, Clock, Calendar } from '@vicons/tabler'
 import { useWorkspaceStore } from '../stores/workspace'
 import { withAsyncLock } from '../utils/debounce'
 import { useIsTouchDevice } from '../utils/device'
+import { useViewVisibility } from '../utils/viewVisibility'
+import { wsClient } from '../utils/websocket'
 
 const workspaceStore = useWorkspaceStore()
 const message = useMessage()
 const isTouch = useIsTouchDevice()
+watch(useViewVisibility(), (visible) => wsClient.setWorkspaceVisible(visible), { flush: 'sync' })
 
 const { items, dataLibraryPath } = storeToRefs(workspaceStore)
 

@@ -274,8 +274,17 @@ func handleWS(c *gin.Context) {
 	defer unsubscribeState()
 	logCh, unsubscribeLog := SubscribeLog(256)
 	defer unsubscribeLog()
-	wsCh, unsubscribeWs := SubscribeWorkspace(16)
-	defer unsubscribeWs()
+	var wsCh <-chan struct{}
+	var unsubscribeWs func()
+	// 未声明按需订阅的旧版管理页仍会收到工作区更新。
+	if c.Query("workspace") != "on-demand" {
+		wsCh, unsubscribeWs = SubscribeWorkspace(16)
+	}
+	defer func() {
+		if unsubscribeWs != nil {
+			unsubscribeWs()
+		}
+	}()
 	snapCh, unsubscribeSnap := SubscribeSnapshot(16)
 	defer unsubscribeSnap()
 	snapProgressCh, unsubscribeSnapProgress := SubscribeSnapshotProgress()
@@ -285,6 +294,9 @@ func handleWS(c *gin.Context) {
 
 	done := make(chan struct{})
 	ping := make(chan struct{}, 1)
+	workspaceRequests := make(chan bool)
+	closing := make(chan struct{})
+	defer close(closing)
 	go func() {
 		defer close(done)
 		defer conn.Close()
@@ -298,24 +310,31 @@ func handleWS(c *gin.Context) {
 			if err := conn.SetReadDeadline(time.Now().Add(60 * time.Second)); err != nil {
 				return
 			}
-			if inMsg.Type == "ping" {
+			switch inMsg.Type {
+			case "ping":
 				select {
 				case ping <- struct{}{}:
 				default:
+				}
+			case "workspace_subscribe", "workspace_unsubscribe":
+				select {
+				case workspaceRequests <- (inMsg.Type == "workspace_subscribe"):
+				case <-closing:
+					return
 				}
 			}
 		}
 	}()
 	var lastLogSequence uint64
 	sendLogs := func() bool {
-		payload, err := readLogPayload(300)
+		payload, err := readLogSnapshot(300)
 		if err != nil {
 			return false
 		}
 		lastLogSequence = payload.Sequence
 		return sendMsg("log_snapshot", payload)
 	}
-	if !sendMsg("status", statusPayload()) || !sendMsg("workspace", GetWorkspaces()) || !sendLogs() {
+	if !sendMsg("status", statusPayload()) || (wsCh != nil && !sendMsg("workspace", GetWorkspaces())) || !sendLogs() {
 		return
 	}
 	sendSnapshots := func() bool {
@@ -358,6 +377,17 @@ func handleWS(c *gin.Context) {
 				lastLogSequence = chunk.Sequence
 			}
 		case <-wsCh:
+			sent = sendMsg("workspace", GetWorkspaces())
+		case subscribe := <-workspaceRequests:
+			if subscribe == (wsCh != nil) {
+				continue
+			}
+			if !subscribe {
+				unsubscribeWs()
+				wsCh, unsubscribeWs = nil, nil
+				continue
+			}
+			wsCh, unsubscribeWs = SubscribeWorkspace(16)
 			sent = sendMsg("workspace", GetWorkspaces())
 		case <-snapCh:
 			sent = sendSnapshots()
@@ -465,27 +495,26 @@ func actionErrStatus(err error) int {
 	}
 }
 
-type LogPayload struct {
+type LogSnapshot struct {
 	Lines    []string `json:"lines"`
-	Content  string   `json:"content"`
 	Sequence uint64   `json:"sequence"`
 }
 
 // readLastNLines 高效获取日志文件末尾的最新 N 行
-func readLastNLines(path string, maxLines int) ([]string, string, error) {
+func readLastNLines(path string, maxLines int) ([]string, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	defer file.Close()
 
 	stat, err := file.Stat()
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	size := stat.Size()
 	if size == 0 {
-		return []string{}, "", nil
+		return []string{}, nil
 	}
 
 	readSize := size
@@ -496,7 +525,7 @@ func readLastNLines(path string, maxLines int) ([]string, string, error) {
 	buf := make([]byte, readSize)
 	n, err := file.ReadAt(buf, size-readSize)
 	if err != nil && err != io.EOF {
-		return nil, "", err
+		return nil, err
 	}
 
 	raw := string(buf[:n])
@@ -517,7 +546,7 @@ func readLastNLines(path string, maxLines int) ([]string, string, error) {
 	if len(lines) > maxLines {
 		lines = lines[len(lines)-maxLines:]
 	}
-	return lines, strings.Join(lines, ""), nil
+	return lines, nil
 }
 
 func handleGetLogs(c *gin.Context) {
@@ -529,12 +558,12 @@ func handleGetLogs(c *gin.Context) {
 	if limit > 1000 {
 		limit = 1000
 	}
-	payload, err := readLogPayload(limit)
+	snapshot, err := readLogSnapshot(limit)
 	if err != nil {
 		Fail(c, http.StatusInternalServerError, "读取日志失败: "+err.Error())
 		return
 	}
-	OK(c, payload)
+	OK(c, gin.H{"lines": snapshot.Lines, "sequence": snapshot.Sequence, "content": strings.Join(snapshot.Lines, "")})
 }
 
 func handleDeleteLogs(c *gin.Context) {
