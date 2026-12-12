@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <style>
+      html { background: #fdfcfa; color: #44443d; color-scheme: light; }
+      html.dark { background: #120f0e; color: #dbd7cc; color-scheme: dark; }
+    </style>
+    <script>
+      (() => {
+        let theme;
+        try {
+          if (window.parent !== window) {
+            const hostTheme = window.parent.document.body?.getAttribute('theme-mode');
+            if (hostTheme === 'dark' || hostTheme === 'light') theme = hostTheme;
+          }
+        } catch {
+          // 跨源宿主无法直接读取时，回退到飞牛写入的本地主题设置。
+        }
+        if (!theme) {
+          try {
+            const stored = localStorage.getItem('os-theme-mode') || localStorage.getItem('fnos-theme-mode');
+            if (stored === '20') theme = 'dark';
+            else if (stored === '10') theme = 'light';
+            else if (stored === '30' && window.matchMedia) {
+              theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+            }
+          } catch {
+            // 独立浏览器继续使用浏览器原生主题。
+          }
+        }
+        if (!theme && window.matchMedia) {
+          theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        if (!theme) theme = 'light';
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.classList.toggle('dark', theme === 'dark');
+      })();
+    </script>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>OpenChamber Admin</title>
+  </head>
+  <body class="antialiased font-sans select-none overflow-x-hidden">
+    <div id="app"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

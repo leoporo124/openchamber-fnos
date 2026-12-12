@@ -1,0 +1,14 @@
+node_modules/
+/frontend/dist/
+/cmd/openchamber/web/dist/*
+!/cmd/openchamber/web/dist/index.html
+/test/
+/.agents/
+*.fpk
+/SHA256SUMS
+/fnpack/app/bin/openchamber
+/fnpack/app/*.zip
+/AGENTS.md
+/.openchamber/
+.env
+.env.*
