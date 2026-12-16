@@ -31,6 +31,17 @@ var cookiePathRegex = regexp.MustCompile(`(?i)\bpath\s*=\s*/(;|$)`)
 var rootHTMLAttribute = regexp.MustCompile(`(?i)\b(src|href)=(["'])/([^/])`)
 var fingerprintedAsset = regexp.MustCompile(`^/assets/[^/]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$`)
 
+// Gateway JS differs from the upstream bundle. Version its URLs (including
+// transitive imports) so clients with cached upstream URLs get the new code.
+const gatewayJSRevision = "-fnos-frames-1"
+
+var gatewayJSReference = regexp.MustCompile(`(["'\x60])((?:` + fnGatewayPrefix + `/assets/|/assets/|assets/|\./)[\w.-]+-[\w-]{8})(\.m?js)(["'\x60])`)
+var gatewayJSPath = regexp.MustCompile(`^(/assets/[\w.-]+-[\w-]{8})` + gatewayJSRevision + `(\.m?js)$`)
+
+func versionGatewayJS(body []byte) []byte {
+	return gatewayJSReference.ReplaceAll(body, []byte("${1}${2}"+gatewayJSRevision+"${3}${4}"))
+}
+
 //go:embed templates/gateway_base.js
 var gatewayBaseScript string
 
@@ -66,6 +77,9 @@ func handleFnGateway(c *gin.Context) {
 			pr.Out.URL.Path = strings.TrimPrefix(pr.Out.URL.Path, fnGatewayPrefix)
 			if pr.Out.URL.RawPath != "" {
 				pr.Out.URL.RawPath = strings.TrimPrefix(pr.Out.URL.RawPath, fnGatewayPrefix)
+			}
+			if path := gatewayJSPath.ReplaceAllString(pr.Out.URL.Path, "${1}${2}"); path != pr.Out.URL.Path {
+				pr.Out.URL.Path, pr.Out.URL.RawPath = path, ""
 			}
 
 			// 改写回环请求头与安全上下文
@@ -236,6 +250,7 @@ func rewriteGatewayAsset(resp *http.Response, gzipOK bool) error {
 	}
 	body := source.Bytes()
 	path := resp.Request.URL.Path
+	body = useHostForGuestFrames(path, body)
 	cc := strings.ToLower(strings.Join(resp.Header.Values("Cache-Control"), ","))
 	fingerprinted := fingerprintedAsset.MatchString(path)
 	immutable := fingerprinted && strings.Contains(cc, "immutable") &&
@@ -263,6 +278,9 @@ func rewriteGatewayAsset(resp *http.Response, gzipOK bool) error {
 	body = prefixAssetPaths(body)
 	if path == "/sw.js" {
 		body = append([]byte(gatewayWorkerScript+"\n"), body...)
+	}
+	if strings.HasSuffix(path, ".js") || strings.HasSuffix(path, ".mjs") {
+		body = versionGatewayJS(body)
 	}
 	if gzipOK && len(body) >= 1024 {
 		var compressed bytes.Buffer
@@ -317,6 +335,22 @@ func rewriteGatewayCookie(ck string) string {
 // 只提前加载清单里已有的带指纹路径，不执行模块，也不猜测其他版本的文件名。
 var sharedModules = regexp.MustCompile(`"(/assets/(?:penDragRelay|runtimeEndpointReset|useProjectsStore)-[A-Za-z0-9_-]{8}\.js)"`)
 
+// OpenChamber 2.10.2 already fetches and embeds extension files in a sandbox
+// when using its relay. Use that path here too: fnOS authenticates the host
+// page's requests but rejects requests originating in the opaque iframe.
+func useHostForGuestFrames(path string, body []byte) []byte {
+	if !strings.HasPrefix(path, "/assets/penDragRelay-") {
+		return body
+	}
+	const loader = `const o=De(),i=z2();if(i){const u=async p=>`
+	const grantRequest = "const a=await LXe(t,n);"
+	if bytes.Count(body, []byte(loader)) != 1 || !bytes.Contains(body, []byte(grantRequest)) {
+		return body
+	}
+	const gatewayLoader = `const o=De(),i=z2();if(i||new URL(Vs().api("/api/guests"),location.href).href===location.origin+"` + fnGatewayPrefix + `/api/guests"){const u=async p=>`
+	return bytes.Replace(body, []byte(loader), []byte(gatewayLoader), 1)
+}
+
 func rewriteFnGatewayHtml(body []byte) []byte {
 	head := `<base href="` + fnGatewayPrefix + `/"><script>` + gatewayBaseScript + `</script>`
 	if _, list, found := bytes.Cut(body, []byte(`if(["openchamber-ui:"].indexOf(location.protocol)!==-1){[`)); found {
@@ -328,7 +362,7 @@ func rewriteFnGatewayHtml(body []byte) []byte {
 	}
 	modified := rootHTMLAttribute.ReplaceAll(body, []byte("${1}=${2}"+fnGatewayPrefix+"/${3}"))
 	modified = bytes.ReplaceAll(modified, []byte("const baseUrl = location.origin;"), []byte("const baseUrl = location.origin + "+strconv.Quote(fnGatewayPrefix)+";"))
-	return injectHtmlHead(modified, []byte(head))
+	return versionGatewayJS(injectHtmlHead(modified, []byte(head)))
 }
 
 func setGatewayBody(resp *http.Response, body []byte) {

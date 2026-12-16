@@ -78,9 +78,59 @@ func TestGatewayThemeBootstrapPrecedesUpstreamDetection(t *testing.T) {
 func TestGatewayHintsOnlySharedModules(t *testing.T) {
 	const list = `if(["openchamber-ui:"].indexOf(location.protocol)!==-1){["/assets/main-abcd1234.js","/assets/penDragRelay-abc_1234.js","/assets/useProjectsStore-latest.js"].forEach(load)}`
 	page := string(rewriteFnGatewayHtml([]byte(`<head><script>` + list + `</script></head>`)))
-	hint := `<link rel="modulepreload" crossorigin href="` + fnGatewayPrefix + `/assets/penDragRelay-abc_1234.js">`
-	if strings.Count(page, `rel="modulepreload"`) != 1 || !strings.Contains(page, hint) || !strings.Contains(page, list) {
-		t.Fatal("gateway should only preload existing fingerprinted shared modules and leave upstream logic intact")
+	hint := `<link rel="modulepreload" crossorigin href="` + fnGatewayPrefix + `/assets/penDragRelay-abc_1234` + gatewayJSRevision + `.js">`
+	if strings.Count(page, `rel="modulepreload"`) != 1 || !strings.Contains(page, hint) || !strings.Contains(page, string(versionGatewayJS([]byte(list)))) {
+		t.Fatal("gateway should preload only fingerprinted shared modules and version their references")
+	}
+}
+
+func TestGatewayGuestFrameLoader(t *testing.T) {
+	const entry = "main-abcd1234"
+	const guest = "penDragRelay-abcdefgh"
+	const loader = `const o=De(),i=z2();if(i){const u=async p=>p;await u(n)}const a=await LXe(t,n);`
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprintf(w, `<head><script type="module" src="/assets/%s.js"></script></head>`, entry)
+		case "/assets/" + entry + ".js":
+			w.Header().Set("Content-Type", "text/javascript")
+			fmt.Fprintf(w, `import "./%s.js";`, guest)
+		case "/assets/" + guest + ".js":
+			w.Header().Set("Content-Type", "text/javascript")
+			fmt.Fprint(w, loader)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+	useTestUpstream(t, upstream)
+	router := gin.New()
+	InitFnGateway(router.Group(basePath))
+	get := func(path string) string {
+		t.Helper()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, httptest.NewRequestWithContext(ctx, http.MethodGet, fnGatewayPrefix+path, nil))
+		if res.Code != http.StatusOK {
+			t.Fatalf("%s returned HTTP %d", path, res.Code)
+		}
+		return res.Body.String()
+	}
+	entryPath := "/assets/" + entry + gatewayJSRevision + ".js"
+	guestFile := guest + gatewayJSRevision + ".js"
+	if !strings.Contains(get("/"), `src="`+fnGatewayPrefix+entryPath+`"`) {
+		t.Fatal("the entry document must bypass the old module cache")
+	}
+	if got := get(entryPath); got != `import "./`+guestFile+`";` {
+		t.Fatalf("the entry module must import the versioned extension loader: %s", got)
+	}
+	if got := get("/assets/" + guestFile); !strings.Contains(got, `location.origin+"`+fnGatewayPrefix+`/api/guests"`) {
+		t.Fatalf("the extension loader must use the host page for fnOS requests: %s", got)
+	}
+	if got := string(useHostForGuestFrames("/assets/"+guest+".js", []byte("/* a different upstream version */"))); got != "/* a different upstream version */" {
+		t.Fatalf("the compatibility patch must leave unrecognized code alone: %s", got)
 	}
 }
 
