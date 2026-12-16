@@ -134,6 +134,62 @@ func TestProxyWithAuthIndependentPortAndGateway(t *testing.T) {
 	}
 }
 
+func TestSessionWriteOriginThroughProxies(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/session" {
+			t.Errorf("unexpected upstream request: %s %s", r.Method, r.URL.Path)
+		}
+		// Match OpenChamber 2.10.2's authority check for browser writes.
+		authority := strings.ToLower(r.Header.Get("X-Forwarded-Host"))
+		origin := r.Header.Get("Origin")
+		if origin != "http://"+authority && origin != "https://"+authority {
+			http.Error(w, "Cross-origin request denied", http.StatusForbidden)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+	}))
+	t.Cleanup(upstream.Close)
+	cfg := useTestUpstream(t, upstream)
+	gateway := gin.New()
+	InitRoutes(gateway)
+	independent := independentProxyHandler(cfg)
+
+	for _, tc := range []struct {
+		name, host, origin string
+		viaGateway         bool
+		want               int
+	}{
+		{"fnOS gateway", "localhost", "https://nas.example.test:5667", true, http.StatusCreated},
+		{"fnOS gateway foreign origin", "localhost", "https://other.example.test", true, http.StatusForbidden},
+		{"independent port", "NAS.example.test:3001", "http://nas.example.test:3001", false, http.StatusCreated},
+		{"independent port foreign origin", "nas.example.test:3001", "https://other.example.test", false, http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := independent
+			path := "/api/session"
+			if tc.viaGateway {
+				handler = gateway
+				path = fnGatewayPrefix + path
+			}
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, nil)
+			req.Host = tc.host
+			req.RemoteAddr = "127.0.0.1:1234"
+			req.Header.Set("Origin", tc.origin)
+			if tc.viaGateway {
+				req = req.WithContext(context.WithValue(req.Context(), http.LocalAddrContextKey, &net.UnixAddr{Net: "unix"}))
+				req.Header.Set("X-Trim-Isadmin", "true")
+				req.Header.Set("X-Trim-Userid", "1000")
+				req.Header.Set("X-Forwarded-Host", "nas.example.test")
+			}
+			res := httptest.NewRecorder()
+			handler.ServeHTTP(res, req)
+			if res.Code != tc.want {
+				t.Fatalf("status = %d, want %d: %s", res.Code, tc.want, res.Body)
+			}
+		})
+	}
+}
+
 func TestWebSocketOriginThroughProxies(t *testing.T) {
 	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool {
 		// Match the upstream preference for X-Forwarded-Host over Host.

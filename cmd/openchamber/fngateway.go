@@ -70,7 +70,7 @@ func handleFnGateway(c *gin.Context) {
 
 			// 改写回环请求头与安全上下文
 			pr.Out.Host = targetURL.Host
-			rewriteOpenChamberOrigin(pr, targetURL.String(), true)
+			rewriteOpenChamberOrigin(pr)
 			pr.Out.Header.Set("Sec-Fetch-Site", "same-origin")
 			if mayRewriteGatewayBody(pr.Out) {
 				pr.Out.Header.Set("Accept-Encoding", "identity")

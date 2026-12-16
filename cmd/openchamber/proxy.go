@@ -228,20 +228,17 @@ func isLoopbackPeer(remoteAddr string) bool {
 }
 
 // rewriteOpenChamberOrigin runs after the entry point has validated the incoming origin.
-func rewriteOpenChamberOrigin(pr *httputil.ProxyRequest, upstreamOrigin string, alwaysSet bool) {
+func rewriteOpenChamberOrigin(pr *httputil.ProxyRequest) {
 	origin := pr.In.Header.Get("Origin")
-	if strings.EqualFold(pr.Out.Header.Get("Upgrade"), "websocket") {
-		// OpenChamber's WS validator prefers X-Forwarded-Host over Host. Keep the
-		// frontend host (also used for session cookies), even when fnOS strips its port.
-		if forwardedHost := pr.Out.Header.Get("X-Forwarded-Host"); origin != "" && forwardedHost != "" {
-			if parsed, err := url.Parse(origin); err == nil && parsed.Host != "" {
-				pr.Out.Header.Set("Origin", (&url.URL{Scheme: parsed.Scheme, Host: forwardedHost}).String())
-			}
-		}
+	if origin == "" {
 		return
 	}
-	if alwaysSet || origin != "" {
-		pr.Out.Header.Set("Origin", upstreamOrigin)
+	// OpenChamber checks writes and WebSocket upgrades against X-Forwarded-Host.
+	// Keep the forwarded authority, which is also used for session cookies.
+	if forwardedHost := pr.Out.Header.Get("X-Forwarded-Host"); forwardedHost != "" {
+		if parsed, err := url.Parse(origin); err == nil && parsed.Host != "" {
+			pr.Out.Header.Set("Origin", (&url.URL{Scheme: parsed.Scheme, Host: strings.ToLower(forwardedHost)}).String())
+		}
 	}
 }
 
@@ -402,7 +399,7 @@ func independentProxyHandler(cfg Config) http.Handler {
 				pr.Out.Header.Del("If-None-Match")
 				pr.Out.Header.Del("If-Modified-Since")
 			}
-			rewriteOpenChamberOrigin(pr, proxyTarget.String(), false)
+			rewriteOpenChamberOrigin(pr)
 		},
 		ModifyResponse: func(resp *http.Response) error {
 			_, err := adaptWebUIResponse(resp, "")
