@@ -26,3 +26,4 @@ case "${wizard_openchamber_run_user:-root}" in
     *) printf '%s\n' 'OpenChamber 运行用户无效。' >&2; exit 1 ;;
 esac
 export DATA_LIBRARY_PATH OPENCHAMBER_RUN_USER
+export OPENCHAMBER_ALLOW_REMOTE_OPENAI_COMPAT_URLS="${OPENCHAMBER_ALLOW_REMOTE_OPENAI_COMPAT_URLS:-true}"
