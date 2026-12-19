@@ -33,7 +33,7 @@ var fingerprintedAsset = regexp.MustCompile(`^/assets/[^/]+-[A-Za-z0-9_-]{8}\.[A
 
 // Gateway JS differs from the upstream bundle. Version its URLs (including
 // transitive imports) so clients with cached upstream URLs get the new code.
-const gatewayJSRevision = "-fnos-frames-1"
+const gatewayJSRevision = "-fnos-frames-2"
 
 var gatewayJSReference = regexp.MustCompile(`(["'\x60])((?:` + fnGatewayPrefix + `/assets/|/assets/|assets/|\./)[\w.-]+-[\w-]{8})(\.m?js)(["'\x60])`)
 var gatewayJSPath = regexp.MustCompile(`^(/assets/[\w.-]+-[\w-]{8})` + gatewayJSRevision + `(\.m?js)$`)
@@ -335,20 +335,43 @@ func rewriteGatewayCookie(ck string) string {
 // 只提前加载清单里已有的带指纹路径，不执行模块，也不猜测其他版本的文件名。
 var sharedModules = regexp.MustCompile(`"(/assets/(?:penDragRelay|runtimeEndpointReset|useProjectsStore)-[A-Za-z0-9_-]{8}\.js)"`)
 
-// OpenChamber 2.10.2 already fetches and embeds extension files in a sandbox
-// when using its relay. Use that path here too: fnOS authenticates the host
-// page's requests but rejects requests originating in the opaque iframe.
+// OpenChamber already fetches and embeds extension files in a sandbox when
+// using its relay. Use that path here too: fnOS authenticates the host page's
+// requests but rejects requests originating in the opaque iframe. Find the
+// branch next to its error text instead of matching minified local names.
+var guestFrameLoader = regexp.MustCompile(`if\(([A-Za-z_$][\w$]*)\)\{const ([A-Za-z_$][\w$]*)=async ([A-Za-z_$][\w$]*)=>`)
+
 func useHostForGuestFrames(path string, body []byte) []byte {
 	if !strings.HasPrefix(path, "/assets/penDragRelay-") {
 		return body
 	}
-	const loader = `const o=De(),i=z2();if(i){const u=async p=>`
-	const grantRequest = "const a=await LXe(t,n);"
-	if bytes.Count(body, []byte(loader)) != 1 || !bytes.Contains(body, []byte(grantRequest)) {
+	anchor := bytes.Index(body, []byte("Extension frame owner changed"))
+	if anchor < 0 {
 		return body
 	}
-	const gatewayLoader = `const o=De(),i=z2();if(i||new URL(Vs().api("/api/guests"),location.href).href===location.origin+"` + fnGatewayPrefix + `/api/guests"){const u=async p=>`
-	return bytes.Replace(body, []byte(loader), []byte(gatewayLoader), 1)
+	before := anchor - 2000
+	if before < 0 {
+		before = 0
+	}
+	end := anchor + 5000
+	if end > len(body) {
+		end = len(body)
+	}
+	if !bytes.Contains(body[before:end], []byte("frame-grant")) {
+		return body
+	}
+	window := body[anchor:end]
+	loc := guestFrameLoader.FindSubmatchIndex(window)
+	if loc == nil || bytes.Count(window, window[loc[0]:loc[1]]) != 1 {
+		return body
+	}
+	loader := fmt.Sprintf(`if(%s||location.pathname.startsWith(%q)){const %s=async %s=>`,
+		window[loc[2]:loc[3]], fnGatewayPrefix+"/", window[loc[4]:loc[5]], window[loc[6]:loc[7]])
+	start, stop := anchor+loc[0], anchor+loc[1]
+	out := make([]byte, 0, len(body)+len(loader)-(stop-start))
+	out = append(out, body[:start]...)
+	out = append(out, loader...)
+	return append(out, body[stop:]...)
 }
 
 func rewriteFnGatewayHtml(body []byte) []byte {

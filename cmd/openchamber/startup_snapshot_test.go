@@ -87,7 +87,7 @@ func TestGatewayHintsOnlySharedModules(t *testing.T) {
 func TestGatewayGuestFrameLoader(t *testing.T) {
 	const entry = "main-abcd1234"
 	const guest = "penDragRelay-abcdefgh"
-	const loader = `const o=De(),i=z2();if(i){const u=async p=>p;await u(n)}const a=await LXe(t,n);`
+	const loader = `const grant="/api/guests/x/frame-grant";throw new Error("Extension frame owner changed");const o=De(),i=z2();if(i){const u=async p=>p;await u(n)}const a=await LXe(t,n);`
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/":
@@ -126,11 +126,22 @@ func TestGatewayGuestFrameLoader(t *testing.T) {
 	if got := get(entryPath); got != `import "./`+guestFile+`";` {
 		t.Fatalf("the entry module must import the versioned extension loader: %s", got)
 	}
-	if got := get("/assets/" + guestFile); !strings.Contains(got, `location.origin+"`+fnGatewayPrefix+`/api/guests"`) {
+	if got := get("/assets/" + guestFile); !strings.Contains(got, `location.pathname.startsWith("`+fnGatewayPrefix+`/")`) {
 		t.Fatalf("the extension loader must use the host page for fnOS requests: %s", got)
 	}
 	if got := string(useHostForGuestFrames("/assets/"+guest+".js", []byte("/* a different upstream version */"))); got != "/* a different upstream version */" {
 		t.Fatalf("the compatibility patch must leave unrecognized code alone: %s", got)
+	}
+	for name, loader := range map[string]string{
+		"2.10":   `const src="/api/guests/x/frame-grant";throw new Error("Extension frame owner changed");const o=De(),i=z2();if(i){const u=async p=>p;await u(n)}const a=await LXe(t,n);`,
+		"2.11":   `const src="/api/guests/x/frame-grant";throw new Error("Extension frame owner changed");const o=_e(),i=M0();if(i){const u=async p=>p;await u(n)}const a=await Net(t,n);`,
+		"future": `throw new Error("Extension frame owner changed");fetch("/frame-grant");let flag=relay();if(flag){const load=async signal=>loadDoc(signal)}`,
+	} {
+		patched := string(useHostForGuestFrames("/assets/"+guest+".js", []byte(loader)))
+		want := `location.pathname.startsWith("` + fnGatewayPrefix + `/")`
+		if !strings.Contains(patched, want) || strings.Contains(patched, "{if(i){const u=") {
+			t.Fatalf("%s loader was not patched: %s", name, patched)
+		}
 	}
 }
 
