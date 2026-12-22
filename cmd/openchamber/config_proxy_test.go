@@ -57,6 +57,22 @@ func TestProxyEnvKeepsLocalAndMirrorBypasses(t *testing.T) {
 	}
 }
 
+func TestRuntimeEnvForcesInlineGuestFrames(t *testing.T) {
+	t.Setenv("OPENCHAMBER_GUEST_FRAME_INLINE", "0")
+	count := 0
+	for _, entry := range runtimeEnv() {
+		if strings.HasPrefix(entry, "OPENCHAMBER_GUEST_FRAME_INLINE=") {
+			count++
+			if entry != "OPENCHAMBER_GUEST_FRAME_INLINE=1" {
+				t.Fatalf("runtime env = %q; want inline guest frames enabled", entry)
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("OPENCHAMBER_GUEST_FRAME_INLINE appears %d times; want 1", count)
+	}
+}
+
 func TestOutboundTransportRespectsRegistryChoice(t *testing.T) {
 	cfg := Config{NetworkProxy: "http://proxy.example.test:7890"}
 	transport, err := cfg.outboundTransport(cfg.usesOfficialRegistry())

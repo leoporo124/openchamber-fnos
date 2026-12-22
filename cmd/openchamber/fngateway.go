@@ -33,7 +33,7 @@ var fingerprintedAsset = regexp.MustCompile(`^/assets/[^/]+-[A-Za-z0-9_-]{8}\.[A
 
 // Gateway JS differs from the upstream bundle. Version its URLs (including
 // transitive imports) so clients with cached upstream URLs get the new code.
-const gatewayJSRevision = "-fnos-frames-2"
+const gatewayJSRevision = "-fnos-frames-3"
 
 var gatewayJSReference = regexp.MustCompile(`(["'\x60])((?:` + fnGatewayPrefix + `/assets/|/assets/|assets/|\./)[\w.-]+-[\w-]{8})(\.m?js)(["'\x60])`)
 var gatewayJSPath = regexp.MustCompile(`^(/assets/[\w.-]+-[\w-]{8})` + gatewayJSRevision + `(\.m?js)$`)
@@ -336,42 +336,56 @@ func rewriteGatewayCookie(ck string) string {
 var sharedModules = regexp.MustCompile(`"(/assets/(?:penDragRelay|runtimeEndpointReset|useProjectsStore)-[A-Za-z0-9_-]{8}\.js)"`)
 
 // OpenChamber already fetches and embeds extension files in a sandbox when
-// using its relay. Use that path here too: fnOS authenticates the host page's
-// requests but rejects requests originating in the opaque iframe. Find the
-// branch next to its error text instead of matching minified local names.
+// using its relay or inline frames. Use that path here too: fnOS authenticates
+// the host page's requests but rejects requests originating in the opaque
+// iframe. Find the branch next to its error text instead of matching minified
+// local names or chunk filenames, which upstream renames across releases.
 var guestFrameLoader = regexp.MustCompile(`if\(([A-Za-z_$][\w$]*)\)\{const ([A-Za-z_$][\w$]*)=async ([A-Za-z_$][\w$]*)=>`)
+var guestFrameInlineGuard = regexp.MustCompile(`if\(([A-Za-z_$][\w$]*)\)return ([A-Za-z_$][\w$]*)\(\);`)
 
-func useHostForGuestFrames(path string, body []byte) []byte {
-	if !strings.HasPrefix(path, "/assets/penDragRelay-") {
+func useHostForGuestFrames(_ string, body []byte) []byte {
+	if !bytes.Contains(body, []byte("Extension frame owner changed")) {
 		return body
 	}
-	anchor := bytes.Index(body, []byte("Extension frame owner changed"))
-	if anchor < 0 {
-		return body
+	anchorText := []byte("Extension frame owner changed")
+	for offset := 0; ; {
+		rel := bytes.Index(body[offset:], anchorText)
+		if rel < 0 {
+			return body
+		}
+		anchor := offset + rel
+		offset = anchor + 1
+		before := anchor - 2000
+		if before < 0 {
+			before = 0
+		}
+		end := anchor + 5000
+		if end > len(body) {
+			end = len(body)
+		}
+		if !bytes.Contains(body[before:end], []byte("frame-grant")) {
+			continue
+		}
+		window := body[anchor:end]
+		if loc := guestFrameLoader.FindSubmatchIndex(window); loc != nil && bytes.Count(window, window[loc[0]:loc[1]]) == 1 {
+			loader := fmt.Sprintf(`if(%s||location.pathname.startsWith(%q)){const %s=async %s=>`,
+				window[loc[2]:loc[3]], fnGatewayPrefix+"/", window[loc[4]:loc[5]], window[loc[6]:loc[7]])
+			start, stop := anchor+loc[0], anchor+loc[1]
+			out := make([]byte, 0, len(body)+len(loader)-(stop-start))
+			out = append(out, body[:start]...)
+			out = append(out, loader...)
+			return append(out, body[stop:]...)
+		}
+		if loc := guestFrameInlineGuard.FindSubmatchIndex(window); loc != nil && bytes.Count(window, window[loc[0]:loc[1]]) == 1 {
+			loader := fmt.Sprintf(`if(%s||location.pathname.startsWith(%q))return %s();`,
+				window[loc[2]:loc[3]], fnGatewayPrefix+"/", window[loc[4]:loc[5]])
+			start, stop := anchor+loc[0], anchor+loc[1]
+			out := make([]byte, 0, len(body)+len(loader)-(stop-start))
+			out = append(out, body[:start]...)
+			out = append(out, loader...)
+			return append(out, body[stop:]...)
+		}
 	}
-	before := anchor - 2000
-	if before < 0 {
-		before = 0
-	}
-	end := anchor + 5000
-	if end > len(body) {
-		end = len(body)
-	}
-	if !bytes.Contains(body[before:end], []byte("frame-grant")) {
-		return body
-	}
-	window := body[anchor:end]
-	loc := guestFrameLoader.FindSubmatchIndex(window)
-	if loc == nil || bytes.Count(window, window[loc[0]:loc[1]]) != 1 {
-		return body
-	}
-	loader := fmt.Sprintf(`if(%s||location.pathname.startsWith(%q)){const %s=async %s=>`,
-		window[loc[2]:loc[3]], fnGatewayPrefix+"/", window[loc[4]:loc[5]], window[loc[6]:loc[7]])
-	start, stop := anchor+loc[0], anchor+loc[1]
-	out := make([]byte, 0, len(body)+len(loader)-(stop-start))
-	out = append(out, body[:start]...)
-	out = append(out, loader...)
-	return append(out, body[stop:]...)
 }
 
 func rewriteFnGatewayHtml(body []byte) []byte {

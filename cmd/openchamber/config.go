@@ -252,7 +252,15 @@ func proxyEnv(cfg Config, proxy string) []string {
 // runtimeEnv 仅向应用子进程应用运行时网络代理。
 func runtimeEnv() []string {
 	cfg := GetConfig()
-	env := append(withoutProxyEnv(), networkProxyEnv(cfg, cfg.ProxyRuntime)...)
+	env := make([]string, 0, len(os.Environ())+8)
+	for _, entry := range append(withoutProxyEnv(), networkProxyEnv(cfg, cfg.ProxyRuntime)...) {
+		if strings.HasPrefix(entry, "OPENCHAMBER_GUEST_FRAME_INLINE=") {
+			continue
+		}
+		env = append(env, entry)
+	}
+	// Extension frames are loaded by the host page so fnOS gateway auth applies.
+	env = append(env, "OPENCHAMBER_GUEST_FRAME_INLINE=1")
 	if cfg.HeapMemoryLimit > 0 {
 		env = append(env, fmt.Sprintf("NODE_OPTIONS=--max-old-space-size=%d", cfg.HeapMemoryLimit*1024))
 	}
